@@ -1,0 +1,95 @@
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum JobStatus {
+  Pending,
+  Downloading,
+  Done,
+  Error,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Job {
+  pub id: String,
+  pub status: JobStatus,
+  pub url: String,
+  pub file_path: Option<String>,
+  pub filename: Option<String>,
+  pub error: Option<String>,
+  pub title: String,
+}
+
+impl Job {
+  pub fn new(url: String, title: String) -> Self {
+    Self {
+      id: Uuid::new_v4().to_string()[..10].to_string(),
+      status: JobStatus::Downloading,
+      url,
+      file_path: None,
+      filename: None,
+      error: None,
+      title,
+    }
+  }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct InfoRequest {
+  pub url: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct InfoResponse {
+  pub title: String,
+  pub thumbnail: String,
+  pub duration: Option<f64>,
+  pub uploader: String,
+  pub formats: Vec<FormatOption>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FormatOption {
+  pub id: String,
+  pub label: String,
+  pub height: i32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DownloadRequest {
+  pub url: String,
+  pub format: String, // "video" | "audio"
+  pub format_id: Option<String>,
+  pub title: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DownloadResponse {
+  pub job_id: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct StatusResponse {
+  pub status: JobStatus,
+  pub filename: Option<String>,
+  pub error: Option<String>,
+}
+
+// Internal yt-dlp JSON parsing
+#[derive(Debug, Deserialize)]
+pub struct YtDlpInfo {
+  pub title: Option<String>,
+  pub thumbnail: Option<String>,
+  pub duration: Option<f64>,
+  pub uploader: Option<String>,
+  pub formats: Option<Vec<YtDlpFormat>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct YtDlpFormat {
+  pub format_id: String,
+  pub height: Option<i32>,
+  pub vcodec: Option<String>,
+  pub tbr: Option<f64>,
+}

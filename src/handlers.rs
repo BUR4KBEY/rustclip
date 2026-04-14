@@ -1,0 +1,151 @@
+use crate::job_store::SharedJobStore;
+use crate::models::*;
+use crate::ytdlp;
+use axum::body::Body;
+use axum::response::Html;
+use axum::{
+  Json,
+  extract::{Path, State},
+  http::StatusCode,
+  response::{IntoResponse, Response},
+};
+use std::path::PathBuf;
+use tokio::fs::File;
+use tokio_util::io::ReaderStream;
+
+pub async fn get_index() -> impl IntoResponse {
+  match tokio::fs::read_to_string("templates/index.html").await {
+    Ok(html) => Html(html).into_response(),
+    Err(_) => (StatusCode::NOT_FOUND, "Index not found").into_response(),
+  }
+}
+
+pub async fn get_info(
+  Json(payload): Json<InfoRequest>,
+) -> Result<Json<InfoResponse>, (StatusCode, Json<serde_json::Value>)> {
+  match ytdlp::get_info(&payload.url).await {
+    Ok(info) => Ok(Json(info)),
+    Err(e) => Err((
+      StatusCode::BAD_REQUEST,
+      Json(serde_json::json!({ "error": e.to_string() })),
+    )),
+  }
+}
+
+pub async fn start_download(
+  State(job_store): State<SharedJobStore>,
+  Json(payload): Json<DownloadRequest>,
+) -> Json<DownloadResponse> {
+  let job = Job::new(payload.url.clone(), payload.title.clone());
+  let job_id = job.id.clone();
+  job_store.insert(job);
+
+  let store_clone = job_store.clone();
+  let id_clone = job_id.clone();
+
+  tokio::spawn(async move {
+    let result = ytdlp::run_download(
+      &id_clone,
+      &payload.url,
+      &payload.format,
+      payload.format_id,
+      "downloads",
+    )
+    .await;
+
+    store_clone.update(&id_clone, |job| {
+      match result {
+        Ok(path) => {
+          job.status = JobStatus::Done;
+          job.file_path = Some(path.clone());
+
+          let path_buf = PathBuf::from(path);
+          let ext = path_buf.extension().and_then(|e| e.to_str()).unwrap_or("");
+          let title = job.title.clone();
+
+          // Sanitize title like in python
+          let safe_title: String = title
+            .chars()
+            .filter(|c| !r#"\/:*?"<>|"#.contains(*c))
+            .take(20)
+            .collect();
+          let safe_title = safe_title.trim();
+
+          if !safe_title.is_empty() {
+            job.filename = Some(format!("{}.{}", safe_title, ext));
+          } else {
+            job.filename = path_buf
+              .file_name()
+              .and_then(|n| n.to_str())
+              .map(|s| s.to_string());
+          }
+        }
+        Err(e) => {
+          job.status = JobStatus::Error;
+          job.error = Some(e.to_string());
+        }
+      }
+    });
+  });
+
+  Json(DownloadResponse { job_id })
+}
+
+pub async fn get_status(
+  State(job_store): State<SharedJobStore>,
+  Path(job_id): Path<String>,
+) -> Result<Json<StatusResponse>, StatusCode> {
+  if let Some(job) = job_store.get(&job_id) {
+    Ok(Json(StatusResponse {
+      status: job.status,
+      filename: job.filename,
+      error: job.error,
+    }))
+  } else {
+    Err(StatusCode::NOT_FOUND)
+  }
+}
+
+pub async fn get_file(
+  State(job_store): State<SharedJobStore>,
+  Path(job_id): Path<String>,
+) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
+  let job = job_store.get(&job_id).ok_or((
+    StatusCode::NOT_FOUND,
+    Json(serde_json::json!({ "error": "Job not found" })),
+  ))?;
+
+  if job.status != JobStatus::Done {
+    return Err((
+      StatusCode::BAD_REQUEST,
+      Json(serde_json::json!({ "error": "File not ready" })),
+    ));
+  }
+
+  let file_path = job.file_path.ok_or((
+    StatusCode::INTERNAL_SERVER_ERROR,
+    Json(serde_json::json!({ "error": "File path missing" })),
+  ))?;
+
+  let filename = job.filename.unwrap_or_else(|| "download".to_string());
+
+  let file = File::open(&file_path).await.map_err(|e| {
+    (
+      StatusCode::INTERNAL_SERVER_ERROR,
+      Json(serde_json::json!({ "error": format!("Could not open file: {}", e) })),
+    )
+  })?;
+
+  let stream = ReaderStream::new(file);
+  let body = Body::from_stream(stream);
+
+  let response = Response::builder()
+    .header(
+      "Content-Disposition",
+      format!("attachment; filename=\"{}\"", filename),
+    )
+    .body(body)
+    .unwrap();
+
+  Ok(response)
+}
