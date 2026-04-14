@@ -1,4 +1,4 @@
-FROM rust:1.81-alpine AS builder
+FROM rust:1.94.1-alpine AS builder
 RUN apk add --no-cache musl-dev
 WORKDIR /usr/src/rustclip
 COPY . .
