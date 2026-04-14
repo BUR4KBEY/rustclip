@@ -833,6 +833,16 @@
           btn.textContent = 'Download All';
         }
       }
+
+      window.addEventListener('DOMContentLoaded', () => {
+        const params = new URLSearchParams(window.location.search);
+        const query = params.get('q');
+        if (query) {
+          const textarea = document.getElementById('urls');
+          textarea.value = query;
+          go();
+        }
+      });
     </script>
   </body>
 </html>
