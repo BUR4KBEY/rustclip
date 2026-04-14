@@ -25,21 +25,27 @@ pub async fn get_info(
   State(state): State<Arc<AppState>>,
   Json(payload): Json<InfoRequest>,
 ) -> Result<Json<InfoResponse>, (StatusCode, Json<serde_json::Value>)> {
+  tracing::info!("Fetching info for URL: {}", payload.url);
+
   // Check Cache
   if let Some(cached) = state.info_cache.get(&payload.url) {
-    tracing::info!("Cache hit for {}", payload.url);
+    tracing::debug!("Cache hit for URL: {}", payload.url);
     return Ok(Json(cached));
   }
 
+  tracing::debug!("Cache miss for URL: {}", payload.url);
   match ytdlp::get_info(&payload.url).await {
     Ok(info) => {
       state.info_cache.set(payload.url.clone(), info.clone());
       Ok(Json(info))
     }
-    Err(e) => Err((
-      StatusCode::BAD_REQUEST,
-      Json(serde_json::json!({ "error": e.to_string() })),
-    )),
+    Err(e) => {
+      tracing::error!("Failed to fetch info for {}: {}", payload.url, e);
+      Err((
+        StatusCode::BAD_REQUEST,
+        Json(serde_json::json!({ "error": e.to_string() })),
+      ))
+    }
   }
 }
 
@@ -53,7 +59,11 @@ pub async fn start_download(
       .job_store
       .find_match(&payload.url, &payload.format, payload.format_id.as_deref())
   {
-    tracing::info!("Reusing existing job {}", existing_id);
+    tracing::info!(
+      "Reusing existing job {} for URL: {}",
+      existing_id,
+      payload.url
+    );
     return Json(DownloadResponse {
       job_id: existing_id,
     });
@@ -67,6 +77,13 @@ pub async fn start_download(
   );
   let job_id = job.id.clone();
   state.job_store.insert(job);
+
+  tracing::info!(
+    "Started job {} for URL: {} ({})",
+    job_id,
+    payload.url,
+    payload.format
+  );
 
   let state_clone = state.clone();
   let id_clone = job_id.clone();
@@ -99,16 +116,21 @@ pub async fn start_download(
             .collect();
           let safe_title = safe_title.trim();
 
-          if !safe_title.is_empty() {
-            job.filename = Some(format!("{}.{}", safe_title, ext));
+          let filename = if !safe_title.is_empty() {
+            format!("{}.{}", safe_title, ext)
           } else {
-            job.filename = path_buf
+            path_buf
               .file_name()
               .and_then(|n| n.to_str())
-              .map(|s| s.to_string());
-          }
+              .map(|s| s.to_string())
+              .unwrap_or_else(|| "download".to_string())
+          };
+
+          tracing::info!("Job {} finished: {}", id_clone, filename);
+          job.filename = Some(filename);
         }
         Err(e) => {
+          tracing::error!("Job {} failed: {}", id_clone, e);
           job.status = JobStatus::Error;
           job.error = Some(e.to_string());
         }
@@ -138,10 +160,13 @@ pub async fn get_file(
   State(state): State<Arc<AppState>>,
   Path(job_id): Path<String>,
 ) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
-  let job = state.job_store.get(&job_id).ok_or((
-    StatusCode::NOT_FOUND,
-    Json(serde_json::json!({ "error": "Job not found" })),
-  ))?;
+  let job = state.job_store.get(&job_id).ok_or_else(|| {
+    tracing::warn!("Download attempt for non-existent job: {}", job_id);
+    (
+      StatusCode::NOT_FOUND,
+      Json(serde_json::json!({ "error": "Job not found" })),
+    )
+  })?;
 
   if job.status != JobStatus::Done {
     return Err((
@@ -157,7 +182,15 @@ pub async fn get_file(
 
   let filename = job.filename.unwrap_or_else(|| "download".to_string());
 
+  tracing::info!("Serving file for job {}: {}", job_id, filename);
+
   let file = File::open(&file_path).await.map_err(|e| {
+    tracing::error!(
+      "Failed to open file {} for job {}: {}",
+      file_path,
+      job_id,
+      e
+    );
     let err_resp: (StatusCode, Json<serde_json::Value>) = (
       StatusCode::INTERNAL_SERVER_ERROR,
       Json(serde_json::json!({ "error": format!("Could not open file: {}", e) })),

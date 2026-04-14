@@ -30,7 +30,6 @@ impl InfoCache {
 
   pub fn get(&self, url: &str) -> Option<InfoResponse> {
     let entries = self.entries.lock().unwrap();
-    // If it's in the cache, we serve it. Passive cleanup handles stale data.
     entries.get(url).map(|e| e.response.clone())
   }
 
@@ -71,7 +70,7 @@ impl InfoCache {
     }
   }
 
-  pub fn cleanup(&self) {
+  pub fn cleanup(&self) -> usize {
     let mut entries = self.entries.lock().unwrap();
     let mut order = self.order.lock().unwrap();
     let mut total_size = self.current_size.lock().unwrap();
@@ -83,12 +82,13 @@ impl InfoCache {
       }
     }
 
+    let count = to_remove.len();
     for url in to_remove {
       if let Some(removed) = entries.remove(&url) {
         *total_size -= removed.size;
         order.retain(|x| x != &url);
-        tracing::debug!("Background purged stale cache entry for {}", url);
       }
     }
+    count
   }
 }

@@ -26,10 +26,7 @@ pub struct AppState {
 async fn main() -> anyhow::Result<()> {
   // Initialize logging
   tracing_subscriber::registry()
-    .with(
-      tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| "rustclip=debug,tower_http=debug".into()),
-    )
+    .with(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
     .with(tracing_subscriber::fmt::layer())
     .init();
 
@@ -52,11 +49,19 @@ async fn main() -> anyhow::Result<()> {
     let mut interval = tokio::time::interval(state_clone.config.prune_interval);
     loop {
       interval.tick().await;
-      state_clone
+      let job_count = state_clone
         .job_store
         .cleanup(state_clone.config.job_ttl)
         .await;
-      state_clone.info_cache.cleanup();
+      let cache_count = state_clone.info_cache.cleanup();
+
+      if job_count > 0 || cache_count > 0 {
+        tracing::info!(
+          "Background cleanup: pruned {} jobs/files and {} cache entries",
+          job_count,
+          cache_count
+        );
+      }
     }
   });
 

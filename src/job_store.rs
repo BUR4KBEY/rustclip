@@ -47,24 +47,24 @@ impl JobStore {
     None
   }
 
-  pub async fn cleanup(&self, ttl: Duration) {
+  pub async fn cleanup(&self, ttl: Duration) -> usize {
     let mut to_remove = Vec::new();
 
     for entry in self.jobs.iter() {
       let job = entry.value();
-      // Don't prune while it's still downloading
       if job.status != JobStatus::Downloading && job.created_at.elapsed() > ttl {
         to_remove.push(job.id.clone());
       }
     }
 
+    let count = to_remove.len();
     for id in to_remove {
       if let Some((_, job)) = self.jobs.remove(&id) {
         if let Some(path) = job.file_path {
           let _ = fs::remove_file(path).await;
         }
-        tracing::debug!("Pruned job {} and its files", id);
       }
     }
+    count
   }
 }
