@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use std::time::Instant;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum JobStatus {
@@ -10,7 +12,7 @@ pub enum JobStatus {
   Error,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone)]
 pub struct Job {
   pub id: String,
   pub status: JobStatus,
@@ -19,6 +21,7 @@ pub struct Job {
   pub filename: Option<String>,
   pub error: Option<String>,
   pub title: String,
+  pub created_at: Instant,
 }
 
 impl Job {
@@ -31,10 +34,10 @@ impl Job {
       filename: None,
       error: None,
       title,
+      created_at: Instant::now(),
     }
   }
 }
-
 #[derive(Debug, Deserialize)]
 pub struct InfoRequest {
   pub url: String,

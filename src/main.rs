@@ -29,6 +29,17 @@ async fn main() -> anyhow::Result<()> {
 
   let job_store = Arc::new(job_store::JobStore::new());
 
+  // Spawn background cleanup task
+  let store_clone = job_store.clone();
+  tokio::spawn(async move {
+    let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
+    let ttl = std::time::Duration::from_secs(600); // 10 minutes
+    loop {
+      interval.tick().await;
+      store_clone.cleanup(ttl).await;
+    }
+  });
+
   // Build our application with routes
   let app = Router::new()
     .route("/", get(handlers::get_index))
@@ -44,7 +55,7 @@ async fn main() -> anyhow::Result<()> {
     .ok()
     .and_then(|p| p.parse().ok())
     .unwrap_or(8899);
-  let host = std::env::var("HOST").unwrap_or_else(|_| "0.0.0.0".to_string());
+  let host = std::env::var("HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
 
   let addr: SocketAddr = format!("{}:{}", host, port).parse()?;
 
