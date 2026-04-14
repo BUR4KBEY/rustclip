@@ -36,10 +36,24 @@ pub async fn start_download(
   State(job_store): State<SharedJobStore>,
   Json(payload): Json<DownloadRequest>,
 ) -> Json<DownloadResponse> {
-  let job = Job::new(payload.url.clone(), payload.title.clone());
+  // Check for existing job with same parameters
+  if let Some(existing_id) =
+    job_store.find_match(&payload.url, &payload.format, payload.format_id.as_deref())
+  {
+    tracing::info!("Reusing existing job {}", existing_id);
+    return Json(DownloadResponse {
+      job_id: existing_id,
+    });
+  }
+
+  let job = Job::new(
+    payload.url.clone(),
+    payload.title.clone(),
+    payload.format.clone(),
+    payload.format_id.clone(),
+  );
   let job_id = job.id.clone();
   job_store.insert(job);
-
   let store_clone = job_store.clone();
   let id_clone = job_id.clone();
 

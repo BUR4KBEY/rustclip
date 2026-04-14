@@ -17,6 +17,8 @@ pub struct Job {
   pub id: String,
   pub status: JobStatus,
   pub url: String,
+  pub format: String,
+  pub format_id: Option<String>,
   pub file_path: Option<String>,
   pub filename: Option<String>,
   pub error: Option<String>,
@@ -25,11 +27,13 @@ pub struct Job {
 }
 
 impl Job {
-  pub fn new(url: String, title: String) -> Self {
+  pub fn new(url: String, title: String, format: String, format_id: Option<String>) -> Self {
     Self {
       id: Uuid::new_v4().to_string()[..10].to_string(),
       status: JobStatus::Downloading,
       url,
+      format,
+      format_id,
       file_path: None,
       filename: None,
       error: None,
