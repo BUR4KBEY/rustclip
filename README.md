@@ -6,6 +6,13 @@ A **blazing-fast, memory-efficient Rust rewrite** of [ReClip](https://github.com
 - 🧠 Uses dramatically less memory than the original Python version.
 - 🚀 Same but Dark UI, improved UX, fully re-engineered in Rust.
 
+<table>
+  <tr>
+    <td><img src="https://github.com/user-attachments/assets/3c53e06a-d696-491b-b3fb-c4f4144e1926" width="100%"/></td>
+    <td><img src="https://github.com/user-attachments/assets/34cdab35-9cf8-404b-867a-6867f1c56318" width="100%"/></td>
+  </tr>
+</table>
+
 ## ✨ Features
 
 - ⚡ **Performance-first Rust backend:** Extremely fast execution with significantly lower memory usage (~7–10x reduction in idle memory compared to the original Python version)
