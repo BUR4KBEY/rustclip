@@ -47,7 +47,7 @@ pub struct InfoRequest {
   pub url: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Clone)]
 pub struct InfoResponse {
   pub title: String,
   pub thumbnail: String,
@@ -56,7 +56,7 @@ pub struct InfoResponse {
   pub formats: Vec<FormatOption>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Clone)]
 pub struct FormatOption {
   pub id: String,
   pub label: String,

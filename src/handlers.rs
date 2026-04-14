@@ -1,4 +1,4 @@
-use crate::job_store::SharedJobStore;
+use crate::AppState;
 use crate::models::*;
 use crate::ytdlp;
 use axum::body::Body;
@@ -10,6 +10,7 @@ use axum::{
   response::{IntoResponse, Response},
 };
 use std::path::PathBuf;
+use std::sync::Arc;
 use tokio::fs::File;
 use tokio_util::io::ReaderStream;
 
@@ -21,10 +22,20 @@ pub async fn get_index() -> impl IntoResponse {
 }
 
 pub async fn get_info(
+  State(state): State<Arc<AppState>>,
   Json(payload): Json<InfoRequest>,
 ) -> Result<Json<InfoResponse>, (StatusCode, Json<serde_json::Value>)> {
+  // Check Cache
+  if let Some(cached) = state.info_cache.get(&payload.url) {
+    tracing::info!("Cache hit for {}", payload.url);
+    return Ok(Json(cached));
+  }
+
   match ytdlp::get_info(&payload.url).await {
-    Ok(info) => Ok(Json(info)),
+    Ok(info) => {
+      state.info_cache.set(payload.url.clone(), info.clone());
+      Ok(Json(info))
+    }
     Err(e) => Err((
       StatusCode::BAD_REQUEST,
       Json(serde_json::json!({ "error": e.to_string() })),
@@ -33,12 +44,14 @@ pub async fn get_info(
 }
 
 pub async fn start_download(
-  State(job_store): State<SharedJobStore>,
+  State(state): State<Arc<AppState>>,
   Json(payload): Json<DownloadRequest>,
 ) -> Json<DownloadResponse> {
   // Check for existing job with same parameters
   if let Some(existing_id) =
-    job_store.find_match(&payload.url, &payload.format, payload.format_id.as_deref())
+    state
+      .job_store
+      .find_match(&payload.url, &payload.format, payload.format_id.as_deref())
   {
     tracing::info!("Reusing existing job {}", existing_id);
     return Json(DownloadResponse {
@@ -53,8 +66,9 @@ pub async fn start_download(
     payload.format_id.clone(),
   );
   let job_id = job.id.clone();
-  job_store.insert(job);
-  let store_clone = job_store.clone();
+  state.job_store.insert(job);
+
+  let store_clone = state.job_store.clone();
   let id_clone = job_id.clone();
 
   tokio::spawn(async move {
@@ -106,10 +120,10 @@ pub async fn start_download(
 }
 
 pub async fn get_status(
-  State(job_store): State<SharedJobStore>,
+  State(state): State<Arc<AppState>>,
   Path(job_id): Path<String>,
 ) -> Result<Json<StatusResponse>, StatusCode> {
-  if let Some(job) = job_store.get(&job_id) {
+  if let Some(job) = state.job_store.get(&job_id) {
     Ok(Json(StatusResponse {
       status: job.status,
       filename: job.filename,
@@ -121,10 +135,10 @@ pub async fn get_status(
 }
 
 pub async fn get_file(
-  State(job_store): State<SharedJobStore>,
+  State(state): State<Arc<AppState>>,
   Path(job_id): Path<String>,
 ) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
-  let job = job_store.get(&job_id).ok_or((
+  let job = state.job_store.get(&job_id).ok_or((
     StatusCode::NOT_FOUND,
     Json(serde_json::json!({ "error": "Job not found" })),
   ))?;
@@ -144,10 +158,11 @@ pub async fn get_file(
   let filename = job.filename.unwrap_or_else(|| "download".to_string());
 
   let file = File::open(&file_path).await.map_err(|e| {
-    (
+    let err_resp: (StatusCode, Json<serde_json::Value>) = (
       StatusCode::INTERNAL_SERVER_ERROR,
       Json(serde_json::json!({ "error": format!("Could not open file: {}", e) })),
-    )
+    );
+    err_resp
   })?;
 
   let stream = ReaderStream::new(file);

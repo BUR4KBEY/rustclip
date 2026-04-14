@@ -1,3 +1,5 @@
+mod cache;
+mod config;
 mod handlers;
 mod job_store;
 mod models;
@@ -13,6 +15,11 @@ use tokio::fs;
 use tower_http::services::ServeDir;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
+pub struct AppState {
+  pub job_store: job_store::SharedJobStore,
+  pub info_cache: Arc<cache::InfoCache>,
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
   // Initialize logging
@@ -27,16 +34,19 @@ async fn main() -> anyhow::Result<()> {
   // Ensure downloads directory exists
   fs::create_dir_all("downloads").await?;
 
-  let job_store = Arc::new(job_store::JobStore::new());
+  let state = Arc::new(AppState {
+    job_store: Arc::new(job_store::JobStore::new()),
+    info_cache: Arc::new(cache::InfoCache::new()),
+  });
 
   // Spawn background cleanup task
-  let store_clone = job_store.clone();
+  let state_clone = state.clone();
   tokio::spawn(async move {
-    let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
-    let ttl = std::time::Duration::from_secs(600); // 10 minutes
+    let mut interval = tokio::time::interval(config::PRUNE_INTERVAL);
     loop {
       interval.tick().await;
-      store_clone.cleanup(ttl).await;
+      state_clone.job_store.cleanup(config::JOB_TTL).await;
+      state_clone.info_cache.cleanup(config::CACHE_TTL);
     }
   });
 
@@ -48,7 +58,7 @@ async fn main() -> anyhow::Result<()> {
     .route("/api/status/:id", get(handlers::get_status))
     .route("/api/file/:id", get(handlers::get_file))
     .nest_service("/static", ServeDir::new("static"))
-    .with_state(job_store);
+    .with_state(state);
 
   // Run it
   let port = std::env::var("PORT")
