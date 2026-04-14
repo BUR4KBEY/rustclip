@@ -9,6 +9,7 @@ use axum::{
   Router,
   routing::{get, post},
 };
+use config::Config;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::fs;
@@ -16,8 +17,9 @@ use tower_http::services::ServeDir;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 pub struct AppState {
-  pub job_store: job_store::SharedJobStore,
-  pub info_cache: Arc<cache::InfoCache>,
+  pub job_store: job_store::JobStore,
+  pub info_cache: cache::InfoCache,
+  pub config: Config,
 }
 
 #[tokio::main]
@@ -31,22 +33,30 @@ async fn main() -> anyhow::Result<()> {
     .with(tracing_subscriber::fmt::layer())
     .init();
 
+  // Load config from environment
+  let config = Config::from_env();
+
   // Ensure downloads directory exists
   fs::create_dir_all("downloads").await?;
 
+  // Initialize state
   let state = Arc::new(AppState {
-    job_store: Arc::new(job_store::JobStore::new()),
-    info_cache: Arc::new(cache::InfoCache::new()),
+    job_store: job_store::JobStore::new(),
+    info_cache: cache::InfoCache::new(config.cache_ttl, config.cache_size_limit),
+    config: config.clone(),
   });
 
   // Spawn background cleanup task
   let state_clone = state.clone();
   tokio::spawn(async move {
-    let mut interval = tokio::time::interval(config::PRUNE_INTERVAL);
+    let mut interval = tokio::time::interval(state_clone.config.prune_interval);
     loop {
       interval.tick().await;
-      state_clone.job_store.cleanup(config::JOB_TTL).await;
-      state_clone.info_cache.cleanup(config::CACHE_TTL);
+      state_clone
+        .job_store
+        .cleanup(state_clone.config.job_ttl)
+        .await;
+      state_clone.info_cache.cleanup();
     }
   });
 
@@ -61,13 +71,7 @@ async fn main() -> anyhow::Result<()> {
     .with_state(state);
 
   // Run it
-  let port = std::env::var("PORT")
-    .ok()
-    .and_then(|p| p.parse().ok())
-    .unwrap_or(8899);
-  let host = std::env::var("HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
-
-  let addr: SocketAddr = format!("{}:{}", host, port).parse()?;
+  let addr: SocketAddr = format!("{}:{}", config.host, config.port).parse()?;
 
   tracing::info!("Listening on {}", addr);
   let listener = tokio::net::TcpListener::bind(&addr).await?;

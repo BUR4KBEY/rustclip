@@ -68,7 +68,7 @@ pub async fn start_download(
   let job_id = job.id.clone();
   state.job_store.insert(job);
 
-  let store_clone = state.job_store.clone();
+  let state_clone = state.clone();
   let id_clone = job_id.clone();
 
   tokio::spawn(async move {
@@ -81,7 +81,7 @@ pub async fn start_download(
     )
     .await;
 
-    store_clone.update(&id_clone, |job| {
+    state_clone.job_store.update(&id_clone, |job| {
       match result {
         Ok(path) => {
           job.status = JobStatus::Done;

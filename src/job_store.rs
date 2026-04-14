@@ -1,6 +1,5 @@
 use crate::models::{Job, JobStatus};
 use dashmap::DashMap;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::fs;
 
@@ -69,5 +68,3 @@ impl JobStore {
     }
   }
 }
-
-pub type SharedJobStore = Arc<JobStore>;
