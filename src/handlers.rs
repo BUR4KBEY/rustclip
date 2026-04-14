@@ -16,11 +16,14 @@ use tokio_util::io::ReaderStream;
 
 pub async fn get_index() -> impl IntoResponse {
   match tokio::fs::read_to_string("templates/index.html").await {
-    Ok(html) => Html(html).into_response(),
+    Ok(html) => {
+      let version = env!("CARGO_PKG_VERSION");
+      let html = html.replace("{{VERSION}}", version);
+      Html(html).into_response()
+    }
     Err(_) => (StatusCode::NOT_FOUND, "Index not found").into_response(),
   }
 }
-
 pub async fn get_info(
   State(state): State<Arc<AppState>>,
   Json(payload): Json<InfoRequest>,

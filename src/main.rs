@@ -32,9 +32,12 @@ async fn main() -> anyhow::Result<()> {
 
   // Load config from environment
   let config = Config::from_env();
+  let version = env!("CARGO_PKG_VERSION");
 
   // Ensure downloads directory exists
   fs::create_dir_all("downloads").await?;
+
+  tracing::info!("Starting RustClip v{}", version);
 
   // Initialize state
   let state = Arc::new(AppState {
