@@ -17,7 +17,7 @@ pub struct Job {
   pub id: String,
   pub status: JobStatus,
   pub url: String,
-  pub format: String,
+  pub format: Format,
   pub format_id: Option<String>,
   pub file_path: Option<String>,
   pub filename: Option<String>,
@@ -27,7 +27,7 @@ pub struct Job {
 }
 
 impl Job {
-  pub fn new(url: String, title: String, format: String, format_id: Option<String>) -> Self {
+  pub fn new(url: String, title: String, format: Format, format_id: Option<String>) -> Self {
     Self {
       id: Uuid::new_v4().to_string()[..10].to_string(),
       status: JobStatus::Downloading,
@@ -63,10 +63,17 @@ pub struct FormatOption {
   pub height: i32,
 }
 
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Format {
+  Video,
+  Audio,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct DownloadRequest {
   pub url: String,
-  pub format: String, // "video" | "audio"
+  pub format: Format,
   pub format_id: Option<String>,
   pub title: String,
 }

@@ -1,4 +1,4 @@
-use crate::models::{FormatOption, InfoResponse, YtDlpInfo};
+use crate::models::{Format, FormatOption, InfoResponse, YtDlpInfo};
 use anyhow::{Result, anyhow};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -7,10 +7,19 @@ use std::time::Duration;
 use tokio::process::Command;
 use tokio::time::timeout;
 
+/// Only plain web URLs go to yt-dlp; anything else (`file:`, option-like strings) is rejected.
+pub fn is_http_url(url: &str) -> bool {
+  ["http://", "https://"].iter().any(|p| {
+    url
+      .get(..p.len())
+      .is_some_and(|s| s.eq_ignore_ascii_case(p))
+  })
+}
+
 pub async fn get_info(url: &str) -> Result<InfoResponse> {
   let mut cmd = Command::new("yt-dlp");
   cmd
-    .args(["--no-playlist", "--quiet", "-j", url])
+    .args(["--no-playlist", "--quiet", "-j", "--", url])
     .stdout(Stdio::piped())
     .stderr(Stdio::piped())
     .kill_on_drop(true);
@@ -73,7 +82,7 @@ pub async fn get_info(url: &str) -> Result<InfoResponse> {
 pub async fn run_download(
   job_id: &str,
   url: &str,
-  format_choice: &str,
+  format_choice: Format,
   format_id: Option<String>,
   download_dir: &str,
 ) -> Result<String> {
@@ -86,7 +95,7 @@ pub async fn run_download(
     out_template,
   ];
 
-  if format_choice == "audio" {
+  if format_choice == Format::Audio {
     cmd_args.push("-x".to_string());
     cmd_args.push("--audio-format".to_string());
     cmd_args.push("mp3".to_string());
@@ -101,6 +110,7 @@ pub async fn run_download(
     cmd_args.push("--merge-output-format".to_string());
     cmd_args.push("mp4".to_string());
   }
+  cmd_args.push("--".to_string());
   cmd_args.push(url.to_string());
 
   let mut cmd = Command::new("yt-dlp");
@@ -134,19 +144,15 @@ pub async fn run_download(
     return Err(anyhow!("Download completed but no file was found"));
   }
 
-  let chosen = if format_choice == "audio" {
-    files
-      .iter()
-      .find(|p| p.extension().and_then(|e| e.to_str()) == Some("mp3"))
-      .unwrap_or(&files[0])
-      .clone()
-  } else {
-    files
-      .iter()
-      .find(|p| p.extension().and_then(|e| e.to_str()) == Some("mp4"))
-      .unwrap_or(&files[0])
-      .clone()
+  let wanted_ext = match format_choice {
+    Format::Audio => "mp3",
+    Format::Video => "mp4",
   };
+  let chosen = files
+    .iter()
+    .find(|p| p.extension().and_then(|e| e.to_str()) == Some(wanted_ext))
+    .unwrap_or(&files[0])
+    .clone();
 
   // Clean up other files with same job_id
   for file in files {
@@ -156,4 +162,20 @@ pub async fn run_download(
   }
 
   Ok(chosen.to_str().unwrap_or_default().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+  use super::is_http_url;
+
+  #[test]
+  fn accepts_only_http_urls() {
+    assert!(is_http_url("https://www.youtube.com/watch?v=x"));
+    assert!(is_http_url("HTTP://example.com"));
+    assert!(!is_http_url("--exec=touch /tmp/pwned"));
+    assert!(!is_http_url("file:///etc/passwd"));
+    assert!(!is_http_url("httpx://example.com"));
+    assert!(!is_http_url("ht"));
+    assert!(!is_http_url("ğttps://example.com"));
+  }
 }
