@@ -73,8 +73,8 @@ async fn main() -> anyhow::Result<()> {
     .route("/", get(handlers::get_index))
     .route("/api/info", post(handlers::get_info))
     .route("/api/download", post(handlers::start_download))
-    .route("/api/status/:id", get(handlers::get_status))
-    .route("/api/file/:id", get(handlers::get_file))
+    .route("/api/status/{id}", get(handlers::get_status))
+    .route("/api/file/{id}", get(handlers::get_file))
     .nest_service("/static", ServeDir::new("static"))
     .with_state(state);
 
