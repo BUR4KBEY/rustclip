@@ -113,32 +113,43 @@ pub async fn run_download(
   cmd_args.push("--".to_string());
   cmd_args.push(url.to_string());
 
-  let mut cmd = Command::new("yt-dlp");
-  cmd
-    .args(&cmd_args)
-    .stdout(Stdio::null())
-    .stderr(Stdio::piped())
-    .kill_on_drop(true);
+  let run = async {
+    let mut cmd = Command::new("yt-dlp");
+    cmd
+      .args(&cmd_args)
+      .stdout(Stdio::null())
+      .stderr(Stdio::piped())
+      .kill_on_drop(true);
 
-  let child = cmd.spawn()?;
+    let child = cmd.spawn()?;
 
-  let output = match timeout(Duration::from_secs(300), child.wait_with_output()).await {
-    Ok(Ok(o)) => o,
-    Ok(Err(e)) => return Err(anyhow!("Failed to run yt-dlp: {}", e)),
-    Err(_) => {
-      return Err(anyhow!("Download timed out after 5 minutes"));
+    let output = match timeout(Duration::from_secs(300), child.wait_with_output()).await {
+      Ok(Ok(o)) => o,
+      Ok(Err(e)) => return Err(anyhow!("Failed to run yt-dlp: {}", e)),
+      Err(_) => {
+        return Err(anyhow!("Download timed out after 5 minutes"));
+      }
+    };
+
+    if !output.status.success() {
+      let err = String::from_utf8_lossy(&output.stderr);
+      let last_line = err.lines().last().unwrap_or("Unknown error");
+      return Err(anyhow!("{}", last_line));
     }
-  };
-
-  if !output.status.success() {
-    let err = String::from_utf8_lossy(&output.stderr);
-    let last_line = err.lines().last().unwrap_or("Unknown error");
-    return Err(anyhow!("{}", last_line));
+    Ok(())
   }
+  .await;
 
-  // Find the resulting file
+  // Find the resulting file (or the partial files a failed run left behind)
   let pattern = format!("{}/{}.*", download_dir, job_id);
   let files: Vec<PathBuf> = glob::glob(&pattern)?.filter_map(Result::ok).collect();
+
+  if let Err(e) = run {
+    for file in files {
+      let _ = tokio::fs::remove_file(file).await;
+    }
+    return Err(e);
+  }
 
   if files.is_empty() {
     return Err(anyhow!("Download completed but no file was found"));
