@@ -48,22 +48,21 @@ impl JobStore {
   }
 
   pub async fn cleanup(&self, ttl: Duration) -> usize {
-    let mut to_remove = Vec::new();
+    let mut expired_files = Vec::new();
+    let mut count = 0;
 
-    for entry in self.jobs.iter() {
-      let job = entry.value();
-      if job.status != JobStatus::Downloading && job.created_at.elapsed() > ttl {
-        to_remove.push(job.id.clone());
+    // Check and remove under the same shard lock, so find_match can't hand out a job being pruned.
+    self.jobs.retain(|_, job| {
+      let keep = job.status == JobStatus::Downloading || job.created_at.elapsed() <= ttl;
+      if !keep {
+        count += 1;
+        expired_files.extend(job.file_path.take());
       }
-    }
+      keep
+    });
 
-    let count = to_remove.len();
-    for id in to_remove {
-      if let Some((_, job)) = self.jobs.remove(&id) {
-        if let Some(path) = job.file_path {
-          let _ = fs::remove_file(path).await;
-        }
-      }
+    for path in expired_files {
+      let _ = fs::remove_file(path).await;
     }
     count
   }
