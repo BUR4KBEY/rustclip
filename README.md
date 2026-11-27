@@ -55,7 +55,7 @@ docker run -p 8899:8899 ghcr.io/bur4kbey/rustclip:latest
 
 ### Requirements
 
-- Rust (stable)
+- Rust 1.89 or newer
 - `yt-dlp`
 - `ffmpeg`
 
@@ -74,12 +74,18 @@ RustClip can be configured using environment variables:
 
 | Variable           | Description                                  | Default            |
 | ------------------ | -------------------------------------------- | ------------------ |
-| `HOST`             | Host address the server binds to             | `0.0.0.0`          |
+| `HOST`             | Bind address (IPv4, IPv6 or hostname)        | `0.0.0.0`          |
 | `PORT`             | Web server port                              | `8899`             |
 | `PRUNE_INTERVAL`   | Interval (seconds) for cleaning expired jobs | `60`               |
 | `JOB_TTL`          | Time-to-live for download jobs (seconds)     | `600` (10 minutes) |
 | `CACHE_TTL`        | Cache time-to-live (seconds)                 | `600` (10 minutes) |
 | `CACHE_SIZE_LIMIT` | Maximum cache size in bytes                  | `10485760` (10 MB) |
+
+Invalid values are ignored with a warning in the log and the default is used.
+
+## 🔒 Security
+
+RustClip has no built-in authentication: anyone who can reach the port can fetch metadata and start downloads, and `yt-dlp` will request any `http(s)` URL it is given, including hosts on your internal network. Keep it on a trusted network or put it behind a reverse proxy with authentication before exposing it to the internet.
 
 ## 🌍 Supported Sites
 
