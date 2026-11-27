@@ -10,7 +10,6 @@ use axum::{
   routing::{get, post},
 };
 use config::Config;
-use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::fs;
 use tower_http::services::ServeDir;
@@ -78,12 +77,33 @@ async fn main() -> anyhow::Result<()> {
     .nest_service("/static", ServeDir::new("static"))
     .with_state(state);
 
-  // Run it
-  let addr: SocketAddr = format!("{}:{}", config.host, config.port).parse()?;
-
-  tracing::info!("Listening on {}", addr);
-  let listener = tokio::net::TcpListener::bind(&addr).await?;
-  axum::serve(listener, app).await?;
+  // Run it; binding the (host, port) pair also accepts IPv6 hosts like "::" and hostnames
+  let listener = tokio::net::TcpListener::bind((config.host.as_str(), config.port)).await?;
+  tracing::info!("Listening on {}", listener.local_addr()?);
+  axum::serve(listener, app)
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
 
   Ok(())
+}
+
+// As PID 1 in a container the process gets no default SIGTERM handler, so `docker stop` would hang until SIGKILL.
+async fn shutdown_signal() {
+  let ctrl_c = async {
+    let _ = tokio::signal::ctrl_c().await;
+  };
+  #[cfg(unix)]
+  let terminate = async {
+    if let Ok(mut sig) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+      sig.recv().await;
+    }
+  };
+  #[cfg(not(unix))]
+  let terminate = std::future::pending::<()>();
+
+  tokio::select! {
+    _ = ctrl_c => {},
+    _ = terminate => {},
+  }
+  tracing::info!("Shutting down");
 }
