@@ -30,7 +30,10 @@ impl InfoCache {
 
   pub fn get(&self, url: &str) -> Option<InfoResponse> {
     let entries = self.entries.lock().unwrap();
-    entries.get(url).map(|e| e.response.clone())
+    entries
+      .get(url)
+      .filter(|e| e.created_at.elapsed() <= self.ttl)
+      .map(|e| e.response.clone())
   }
 
   pub fn set(&self, url: String, response: InfoResponse) {
