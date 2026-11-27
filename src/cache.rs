@@ -48,11 +48,11 @@ impl InfoCache {
       order.retain(|x| x != &url);
     }
 
-    while (*total_size + size > self.limit) && !order.is_empty() {
-      if let Some(old_url) = order.pop_front() {
-        if let Some(old_entry) = entries.remove(&old_url) {
-          *total_size -= old_entry.size;
-        }
+    while *total_size + size > self.limit
+      && let Some(old_url) = order.pop_front()
+    {
+      if let Some(old_entry) = entries.remove(&old_url) {
+        *total_size -= old_entry.size;
       }
     }
 

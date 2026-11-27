@@ -44,18 +44,14 @@ pub async fn get_info(url: &str) -> Result<InfoResponse> {
 
   // Process formats like in python
   let mut best_by_height: HashMap<i32, crate::models::YtDlpFormat> = HashMap::new();
-  if let Some(formats) = info.formats {
-    for f in formats {
-      if let Some(height) = f.height {
-        if f.vcodec.as_deref().unwrap_or("none") != "none" {
-          let current_best = best_by_height.get(&height);
-          if current_best.is_none()
-            || f.tbr.unwrap_or(0.0) > current_best.unwrap().tbr.unwrap_or(0.0)
-          {
-            best_by_height.insert(height, f);
-          }
-        }
-      }
+  for f in info.formats.into_iter().flatten() {
+    if let Some(height) = f.height
+      && f.vcodec.as_deref().unwrap_or("none") != "none"
+      && best_by_height
+        .get(&height)
+        .is_none_or(|best| f.tbr.unwrap_or(0.0) > best.tbr.unwrap_or(0.0))
+    {
+      best_by_height.insert(height, f);
     }
   }
 
@@ -68,7 +64,7 @@ pub async fn get_info(url: &str) -> Result<InfoResponse> {
     })
     .collect();
 
-  formats.sort_by(|a, b| b.height.cmp(&a.height));
+  formats.sort_by_key(|f| std::cmp::Reverse(f.height));
 
   Ok(InfoResponse {
     title: info.title.unwrap_or_default(),
