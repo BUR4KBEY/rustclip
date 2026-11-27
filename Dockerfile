@@ -20,7 +20,8 @@ COPY --from=builder /usr/src/rustclip/target/release/rustclip .
 COPY --from=builder /usr/src/rustclip/static ./static
 COPY --from=builder /usr/src/rustclip/templates ./templates
 
-RUN chown -R rustclip:rustclip /app
+# Only the downloads directory is writable; the binary and assets stay root-owned.
+RUN mkdir downloads && chown rustclip:rustclip downloads
 
 USER rustclip
 
