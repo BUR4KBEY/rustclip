@@ -6,7 +6,7 @@ use axum::response::Html;
 use axum::{
   Json,
   extract::{Path, State},
-  http::StatusCode,
+  http::{StatusCode, header},
   response::{IntoResponse, Response},
 };
 use std::path::PathBuf;
@@ -125,10 +125,10 @@ pub async fn start_download(
           let ext = path_buf.extension().and_then(|e| e.to_str()).unwrap_or("");
           let title = job.title.clone();
 
-          // Sanitize title like in python
+          // Sanitize title like in python; control chars would make the Content-Disposition header invalid
           let safe_title: String = title
             .chars()
-            .filter(|c| !r#"\/:*?"<>|"#.contains(*c))
+            .filter(|c| !c.is_control() && !r#"\/:*?"<>|"#.contains(*c))
             .take(20)
             .collect();
           let safe_title = safe_title.trim();
@@ -211,16 +211,16 @@ pub async fn get_file(
     )
   })?;
 
-  let stream = ReaderStream::new(file);
-  let body = Body::from_stream(stream);
+  let body = Body::from_stream(ReaderStream::new(file));
 
-  let response = Response::builder()
-    .header(
-      "Content-Disposition",
-      format!("attachment; filename=\"{}\"", filename),
+  Ok(
+    (
+      [(
+        header::CONTENT_DISPOSITION,
+        format!("attachment; filename=\"{}\"", filename),
+      )],
+      body,
     )
-    .body(body)
-    .unwrap();
-
-  Ok(response)
+      .into_response(),
+  )
 }
