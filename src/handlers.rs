@@ -24,10 +24,23 @@ pub async fn get_index() -> impl IntoResponse {
     Err(_) => (StatusCode::NOT_FOUND, "Index not found").into_response(),
   }
 }
+
+type ApiError = (StatusCode, Json<serde_json::Value>);
+
+fn bad_request(msg: &str) -> ApiError {
+  (
+    StatusCode::BAD_REQUEST,
+    Json(serde_json::json!({ "error": msg })),
+  )
+}
+
 pub async fn get_info(
   State(state): State<Arc<AppState>>,
   Json(payload): Json<InfoRequest>,
-) -> Result<Json<InfoResponse>, (StatusCode, Json<serde_json::Value>)> {
+) -> Result<Json<InfoResponse>, ApiError> {
+  if !ytdlp::is_http_url(&payload.url) {
+    return Err(bad_request("Only http(s) URLs are supported"));
+  }
   tracing::info!("Fetching info for URL: {}", payload.url);
 
   // Check Cache
@@ -44,10 +57,7 @@ pub async fn get_info(
     }
     Err(e) => {
       tracing::error!("Failed to fetch info for {}: {}", payload.url, e);
-      Err((
-        StatusCode::BAD_REQUEST,
-        Json(serde_json::json!({ "error": e.to_string() })),
-      ))
+      Err(bad_request(&e.to_string()))
     }
   }
 }
@@ -55,34 +65,38 @@ pub async fn get_info(
 pub async fn start_download(
   State(state): State<Arc<AppState>>,
   Json(payload): Json<DownloadRequest>,
-) -> Json<DownloadResponse> {
+) -> Result<Json<DownloadResponse>, ApiError> {
+  if !ytdlp::is_http_url(&payload.url) {
+    return Err(bad_request("Only http(s) URLs are supported"));
+  }
+
   // Check for existing job with same parameters
   if let Some(existing_id) =
     state
       .job_store
-      .find_match(&payload.url, &payload.format, payload.format_id.as_deref())
+      .find_match(&payload.url, payload.format, payload.format_id.as_deref())
   {
     tracing::info!(
       "Reusing existing job {} for URL: {}",
       existing_id,
       payload.url
     );
-    return Json(DownloadResponse {
+    return Ok(Json(DownloadResponse {
       job_id: existing_id,
-    });
+    }));
   }
 
   let job = Job::new(
     payload.url.clone(),
     payload.title.clone(),
-    payload.format.clone(),
+    payload.format,
     payload.format_id.clone(),
   );
   let job_id = job.id.clone();
   state.job_store.insert(job);
 
   tracing::info!(
-    "Started job {} for URL: {} ({})",
+    "Started job {} for URL: {} ({:?})",
     job_id,
     payload.url,
     payload.format
@@ -95,7 +109,7 @@ pub async fn start_download(
     let result = ytdlp::run_download(
       &id_clone,
       &payload.url,
-      &payload.format,
+      payload.format,
       payload.format_id,
       "downloads",
     )
@@ -141,7 +155,7 @@ pub async fn start_download(
     });
   });
 
-  Json(DownloadResponse { job_id })
+  Ok(Json(DownloadResponse { job_id }))
 }
 
 pub async fn get_status(
@@ -162,7 +176,7 @@ pub async fn get_status(
 pub async fn get_file(
   State(state): State<Arc<AppState>>,
   Path(job_id): Path<String>,
-) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
+) -> Result<Response, ApiError> {
   let job = state.job_store.get(&job_id).ok_or_else(|| {
     tracing::warn!("Download attempt for non-existent job: {}", job_id);
     (
@@ -172,10 +186,7 @@ pub async fn get_file(
   })?;
 
   if job.status != JobStatus::Done {
-    return Err((
-      StatusCode::BAD_REQUEST,
-      Json(serde_json::json!({ "error": "File not ready" })),
-    ));
+    return Err(bad_request("File not ready"));
   }
 
   let file_path = job.file_path.ok_or((
@@ -194,11 +205,10 @@ pub async fn get_file(
       job_id,
       e
     );
-    let err_resp: (StatusCode, Json<serde_json::Value>) = (
+    (
       StatusCode::INTERNAL_SERVER_ERROR,
       Json(serde_json::json!({ "error": format!("Could not open file: {}", e) })),
-    );
-    err_resp
+    )
   })?;
 
   let stream = ReaderStream::new(file);

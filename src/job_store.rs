@@ -1,4 +1,4 @@
-use crate::models::{Job, JobStatus};
+use crate::models::{Format, Job, JobStatus};
 use dashmap::DashMap;
 use std::time::{Duration, Instant};
 use tokio::fs;
@@ -31,7 +31,7 @@ impl JobStore {
     }
   }
 
-  pub fn find_match(&self, url: &str, format: &str, format_id: Option<&str>) -> Option<String> {
+  pub fn find_match(&self, url: &str, format: Format, format_id: Option<&str>) -> Option<String> {
     for mut entry in self.jobs.iter_mut() {
       let job = entry.value_mut();
       if job.url == url
