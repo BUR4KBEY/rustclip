@@ -1,10 +1,10 @@
-FROM rust:1.94.1-alpine AS builder
+FROM rust:1.100.0-alpine3.24 AS builder
 RUN apk add --no-cache musl-dev
 WORKDIR /usr/src/rustclip
 COPY . .
 RUN cargo build --release
 
-FROM alpine:latest
+FROM alpine:3.24.4
 
 RUN apk add --no-cache \
     python3 \
